@@ -32,7 +32,7 @@
 - 界面布局可调：右侧面板显隐 + 拖拽宽度、发送区拖拽高度
 - 全部连接参数（类型、串口参数、TCP/UDP 参数）自动持久化
 - 帮助菜单：关于 / MIT License
-- 单文件运行：首次以管理员运行时自动迁移 `WebView2Loader.dll` 到 System32
+- 单文件运行：仅在需要时弹 UAC 自动迁移 `WebView2Loader.dll` 到 System32（已迁移或无需操作时不会提示）
 
 ## 构建说明
 
@@ -52,7 +52,8 @@ cargo build --release
 产物：`src-tauri/target/release/serial_tool.exe`
 
 > windows-gnu 工具链下 WebView2Loader 为动态链接，发布时需将 `WebView2Loader.dll`
-> 放在 exe 同目录（程序首次以管理员运行会自动迁移到 System32，此后单文件即可运行）。
+> 放在 exe 同目录。程序启动时若检测到尚未迁移，会弹出 UAC 请求管理员权限，确认后自动复制到
+> System32 并清理本地文件；已迁移过、已是管理员或用户取消时均不弹窗，普通权限照常运行。
 
 ## 目录结构
 
