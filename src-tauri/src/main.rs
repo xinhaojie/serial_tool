@@ -452,6 +452,67 @@ fn app_version() -> String {
     env!("CARGO_PKG_VERSION").into()
 }
 
+// ---------------------------------------------------------------- UAC 提权（仅在需要迁移 dll 时触发）
+
+#[link(name = "shell32")]
+extern "system" {
+    fn ShellExecuteW(
+        hwnd: *mut std::ffi::c_void,
+        operation: *const u16,
+        file: *const u16,
+        parameters: *const u16,
+        directory: *const u16,
+        show_cmd: i32,
+    ) -> *mut std::ffi::c_void;
+    fn IsUserAnAdmin() -> i32;
+}
+
+fn wide(s: &str) -> Vec<u16> {
+    use std::os::windows::ffi::OsStrExt;
+    std::ffi::OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+}
+
+fn is_admin() -> bool {
+    unsafe { IsUserAnAdmin() != 0 }
+}
+
+/// 判断是否需要把本地 WebView2Loader.dll 迁移到 System32
+/// （本地有、系统没有，或两边大小不一致；已迁移过则返回 false，不打扰用户）
+fn needs_dll_migration() -> bool {
+    let Some(dir) = std::env::current_exe().ok().and_then(|e| e.parent().map(Path::to_path_buf)) else {
+        return false;
+    };
+    let local = dir.join("WebView2Loader.dll");
+    let sys = Path::new(r"C:\Windows\System32\WebView2Loader.dll");
+    match (std::fs::metadata(&local).ok(), std::fs::metadata(sys).ok()) {
+        (Some(l), Some(s)) => l.len() != s.len(),
+        (Some(_), None) => true,
+        _ => false,
+    }
+}
+
+/// 弹 UAC 以管理员权限重启自身执行迁移；返回 false 表示用户取消或启动失败
+fn relaunch_as_admin() -> bool {
+    let Ok(exe) = std::env::current_exe() else { return false };
+    let exe = wide(&exe.to_string_lossy());
+    let op = wide("runas");
+    let args = wide("--dll-migrate");
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            op.as_ptr(),
+            exe.as_ptr(),
+            args.as_ptr(),
+            std::ptr::null::<u16>(),
+            1, // SW_SHOWNORMAL
+        )
+    };
+    // ShellExecuteW 约定返回值 >32 为成功；但用户取消 UAC 时返回 ERROR_CANCELLED(1223)，
+    // 该值虽 >32 却代表取消，必须排除，否则本进程误退、用户看不到程序窗口
+    let code = result as usize;
+    code > 32 && code != 1223
+}
+
 // ---------------------------------------------------------------- WebView2Loader.dll 自动迁移
 
 /// 若 exe 同目录存在 WebView2Loader.dll，将其复制到 C:\Windows\System32，
@@ -518,6 +579,16 @@ fn spawn_delayed_delete(target: &Path) {
 }
 
 fn main() {
+    // 需要迁移 dll 且当前非管理员时，弹 UAC 拉起提权实例完成迁移；
+    // 提权实例带 --dll-migrate 参数启动，跳过此判断直接迁移；
+    // 已迁移过（无需操作）、已是管理员、或用户取消 UAC，都不弹窗，程序照常运行。
+    let elevated_migration = std::env::args().any(|a| a == "--dll-migrate");
+    if !elevated_migration && needs_dll_migration() && !is_admin() {
+        if relaunch_as_admin() {
+            return; // 提权实例接管，当前普通权限实例退出
+        }
+        // 用户取消 UAC：保留本地 dll，程序照常运行
+    }
     relocate_webview2_loader();
     tauri::Builder::default()
         .manage(CommState::default())
