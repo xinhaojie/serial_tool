@@ -10,17 +10,25 @@
   <div id="app">
     <!-- 顶部菜单标签 -->
     <div id="menubar">
-      <span class="menu-item" id="menu-options">选项
-        <div id="options-menu" hidden>
-          <label class="chk"><input type="checkbox" id="chk-dark" />暗黑模式</label>
+      <span class="menu-item" id="menu-view">界面
+        <div id="view-menu" hidden>
+          <div class="menu-entry" id="view-1">单界面</div>
+          <div class="menu-entry" id="view-2">双界面</div>
+          <div class="menu-entry" id="view-4">四界面</div>
         </div>
       </span>
       <span class="menu-item" id="menu-help" data-tab="serial">帮助
         <div id="help-menu" hidden>
+          <div class="menu-entry" id="menu-features">功能说明…</div>
           <div class="menu-entry" id="menu-about">关于…</div>
           <div class="menu-entry" id="menu-license">License…</div>
         </div>
       </span>
+      <div id="clock" title="当前时间">
+        <svg viewBox="0 0 24 24" width="14" height="14" aria-hidden="true"><circle cx="12" cy="12" r="9" /><path d="M12 7v5l3.5 2" /></svg>
+        <span id="clock-text"></span>
+      </div>
+      <button id="btn-theme" class="btn small icon-btn" title="切换暗黑/浅色模式"></button>
       <button id="btn-toggle-right" class="btn small" title="显示/隐藏多条字符串发送区">«»</button>
     </div>
 
@@ -32,13 +40,12 @@
           <button id="btn-clear-recv" class="btn">清空接收</button>
           <label class="chk"><input type="checkbox" id="chk-stop-display" />停止显示</label>
           <label class="chk"><input type="checkbox" id="chk-hex-display" />Hex显示</label>
+          <label class="chk"><input type="checkbox" id="chk-show-meta" checked title="显示每行的时间戳和[接收]/[发送]等标签" />显示时标</label>
           <button id="btn-save-recv" class="btn">保存接收数据</button>
           <span class="spacer"></span>
-          <span id="rx-count" class="counter rx">接收: 0 字节</span>
-          <span id="tx-count" class="counter tx">发送: 0 字节</span>
           <button id="btn-zero-count" class="btn small">计数清零</button>
         </div>
-        <div id="recv-area"></div>
+        <div id="recv-panes"></div>
 
         <div id="send-resizer" title="拖动调整发送区高度"></div>
         <div id="send-section">
@@ -64,6 +71,7 @@
             <label class="chk"><input type="checkbox" id="chk-periodic" />定时发送</label>
             <input type="text" id="periodic-ms" value="1000" title="定时间隔(ms)" /> <span class="unit">ms</span>
             <span class="spacer"></span>
+            <button id="btn-modbus" class="btn" title="Modbus RTU/TCP 报文生成工具">Modbus工具</button>
             <button id="btn-clear-send" class="btn">清空发送</button>
             <button id="btn-send" class="btn primary">发 送</button>
           </div>

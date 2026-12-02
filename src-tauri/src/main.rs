@@ -38,30 +38,45 @@ impl Session {
     }
 }
 
-#[derive(Default)]
-struct CommState(Mutex<Option<Session>>);
+const MAX_SLOTS: usize = 4; // 最多 4 个独立窗口（单/双/四界面）
 
-// ---------------------------------------------------------------- 事件载荷
+struct CommState(Mutex<Vec<Option<Session>>>);
+
+impl CommState {
+    fn new() -> Self {
+        CommState(Mutex::new((0..MAX_SLOTS).map(|_| None).collect()))
+    }
+}
+
+// ---------------------------------------------------------------- 事件载荷（slot = 窗口序号 0..3）
 
 #[derive(Clone, Serialize)]
 struct DataEvent {
+    slot: usize,
     time: String,
     data: String, // base64
 }
 
 #[derive(Clone, Serialize)]
 struct InfoEvent {
+    slot: usize,
     time: String,
     level: String, // info / error
     text: String,
+}
+
+#[derive(Clone, Serialize)]
+struct PeerEvent {
+    slot: usize,
+    peer: String,
 }
 
 fn now_stamp() -> String {
     Local::now().format("%H:%M:%S%.3f").to_string()
 }
 
-fn emit_info(app: &AppHandle, text: String, level: &str) {
-    let _ = app.emit("comm-info", InfoEvent { time: now_stamp(), level: level.into(), text });
+fn emit_info(app: &AppHandle, slot: usize, text: String, level: &str) {
+    let _ = app.emit("comm-info", InfoEvent { slot, time: now_stamp(), level: level.into(), text });
 }
 
 fn is_block_err(e: &std::io::Error) -> bool {
@@ -73,7 +88,7 @@ fn is_block_err(e: &std::io::Error) -> bool {
 
 // ---------------------------------------------------------------- 打开各类连接
 
-fn open_serial(app: AppHandle, params: &OpenParams) -> Result<Session, String> {
+fn open_serial(app: AppHandle, slot: usize, params: &OpenParams) -> Result<Session, String> {
     let name = params.port.clone().ok_or("未指定串口号")?;
     let baud = params.baud.unwrap_or(115200);
     let parity = match params.parity.as_deref().unwrap_or("none") {
@@ -117,7 +132,7 @@ fn open_serial(app: AppHandle, params: &OpenParams) -> Result<Session, String> {
             match reader.read(&mut buf) {
                 Ok(0) => std::thread::sleep(Duration::from_millis(5)),
                 Ok(n) => {
-                    let ev = DataEvent { time: now_stamp(), data: B64.encode(&buf[..n]) };
+                    let ev = DataEvent { slot, time: now_stamp(), data: B64.encode(&buf[..n]) };
                     if app.emit("comm-data", ev).is_err() {
                         break;
                     }
@@ -125,7 +140,7 @@ fn open_serial(app: AppHandle, params: &OpenParams) -> Result<Session, String> {
                 Err(e) if is_block_err(&e) => continue,
                 Err(e) => {
                     if !stop.load(Ordering::Relaxed) {
-                        emit_info(&app, format!("串口读错误，已断开: {e}"), "error");
+                        emit_info(&app, slot, format!("串口读错误，已断开: {e}"), "error");
                     }
                     break;
                 }
@@ -135,7 +150,7 @@ fn open_serial(app: AppHandle, params: &OpenParams) -> Result<Session, String> {
     Ok(session)
 }
 
-fn open_tcp_client(app: AppHandle, params: &OpenParams) -> Result<Session, String> {
+fn open_tcp_client(app: AppHandle, slot: usize, params: &OpenParams) -> Result<Session, String> {
     let host = params.remote_host.clone().unwrap_or_default();
     let port = params.remote_port.ok_or("未指定远程端口")?;
     let addrs: Vec<_> = (host.as_str(), port)
@@ -168,17 +183,17 @@ fn open_tcp_client(app: AppHandle, params: &OpenParams) -> Result<Session, Strin
     };
     let stop = session.stop.clone();
     std::thread::spawn(move || {
-        emit_info(&app, format!("已连接到 {peer}"), "info");
+        emit_info(&app, slot, format!("已连接到 {peer}"), "info");
         let mut reader = reader;
         let mut buf = [0u8; 4096];
         while !stop.load(Ordering::Relaxed) {
             match reader.read(&mut buf) {
                 Ok(0) => {
-                    emit_info(&app, format!("服务器 {peer} 已断开连接"), "error");
+                    emit_info(&app, slot, format!("服务器 {peer} 已断开连接"), "error");
                     break;
                 }
                 Ok(n) => {
-                    let ev = DataEvent { time: now_stamp(), data: B64.encode(&buf[..n]) };
+                    let ev = DataEvent { slot, time: now_stamp(), data: B64.encode(&buf[..n]) };
                     if app.emit("comm-data", ev).is_err() {
                         break;
                     }
@@ -186,7 +201,7 @@ fn open_tcp_client(app: AppHandle, params: &OpenParams) -> Result<Session, Strin
                 Err(e) if is_block_err(&e) => continue,
                 Err(_) => {
                     if !stop.load(Ordering::Relaxed) {
-                        emit_info(&app, format!("与 {peer} 的连接已断开"), "error");
+                        emit_info(&app, slot, format!("与 {peer} 的连接已断开"), "error");
                     }
                     break;
                 }
@@ -196,7 +211,7 @@ fn open_tcp_client(app: AppHandle, params: &OpenParams) -> Result<Session, Strin
     Ok(session)
 }
 
-fn open_tcp_server(app: AppHandle, params: &OpenParams) -> Result<Session, String> {
+fn open_tcp_server(app: AppHandle, slot: usize, params: &OpenParams) -> Result<Session, String> {
     let port = params.local_port.ok_or("未指定监听端口")?;
     let host = params.local_host.clone().unwrap_or_else(|| "0.0.0.0".into());
     let listener = TcpListener::bind((host.as_str(), port)).map_err(|e| format!("监听 {host}:{port} 失败: {e}"))?;
@@ -214,7 +229,7 @@ fn open_tcp_server(app: AppHandle, params: &OpenParams) -> Result<Session, Strin
     let stop = session.stop.clone();
     let writers = session.server_writers.clone().unwrap();
     std::thread::spawn(move || {
-        emit_info(&app, format!("TCP服务端正在监听 {host}:{port}，等待客户端连接…"), "info");
+        emit_info(&app, slot, format!("TCP服务端正在监听 {host}:{port}，等待客户端连接…"), "info");
         loop {
             if stop.load(Ordering::Relaxed) {
                 break;
@@ -222,7 +237,7 @@ fn open_tcp_server(app: AppHandle, params: &OpenParams) -> Result<Session, Strin
             match listener.accept() {
                 Ok((stream, addr)) => {
                     let _ = stream.set_nodelay(true);
-                    emit_info(&app, format!("客户端 {addr} 已连接"), "info");
+                    emit_info(&app, slot, format!("客户端 {addr} 已连接"), "info");
                     let reader = stream.try_clone().ok();
                     writers.lock().unwrap().push((addr, stream));
                     let app = app.clone();
@@ -235,7 +250,7 @@ fn open_tcp_server(app: AppHandle, params: &OpenParams) -> Result<Session, Strin
                             match reader.read(&mut buf) {
                                 Ok(0) => break,
                                 Ok(n) => {
-                                    let ev = DataEvent { time: now_stamp(), data: B64.encode(&buf[..n]) };
+                                    let ev = DataEvent { slot, time: now_stamp(), data: B64.encode(&buf[..n]) };
                                     if app.emit("comm-data", ev).is_err() {
                                         break;
                                     }
@@ -245,18 +260,18 @@ fn open_tcp_server(app: AppHandle, params: &OpenParams) -> Result<Session, Strin
                             }
                         }
                         writers.lock().unwrap().retain(|(a, _)| *a != addr);
-                        emit_info(&app, format!("客户端 {addr} 已断开"), "error");
+                        emit_info(&app, slot, format!("客户端 {addr} 已断开"), "error");
                     });
                 }
                 Err(_) => std::thread::sleep(Duration::from_millis(100)),
             }
         }
-        emit_info(&app, format!("TCP服务端已停止监听 {port}"), "info");
+        emit_info(&app, slot, format!("TCP服务端已停止监听 {port}"), "info");
     });
     Ok(session)
 }
 
-fn open_udp(app: AppHandle, params: &OpenParams) -> Result<Session, String> {
+fn open_udp(app: AppHandle, slot: usize, params: &OpenParams) -> Result<Session, String> {
     let port = params.local_port.ok_or("未指定绑定端口")?;
     // 绑定具体网卡 IP 时，Windows 强主机模型会强制 UDP 包从该网卡发出（源地址即该 IP）；
     // 0.0.0.0 则由路由表自动选择出口，并接收所有网卡的包
@@ -287,13 +302,13 @@ fn open_udp(app: AppHandle, params: &OpenParams) -> Result<Session, String> {
     let stop = session.stop.clone();
     let sock = session.udp.clone().unwrap();
     std::thread::spawn(move || {
-        emit_info(&app, format!("UDP 已绑定 {host}:{port}"), "info");
+        emit_info(&app, slot, format!("UDP 已绑定 {host}:{port}"), "info");
         let mut buf = [0u8; 4096];
         while !stop.load(Ordering::Relaxed) {
             match sock.recv_from(&mut buf) {
                 Ok((n, from)) => {
-                    let _ = app.emit("comm-peer", from.to_string());
-                    let ev = DataEvent { time: now_stamp(), data: B64.encode(&buf[..n]) };
+                    let _ = app.emit("comm-peer", PeerEvent { slot, peer: from.to_string() });
+                    let ev = DataEvent { slot, time: now_stamp(), data: B64.encode(&buf[..n]) };
                     if app.emit("comm-data", ev).is_err() {
                         break;
                     }
@@ -324,24 +339,27 @@ pub struct OpenParams {
 }
 
 #[tauri::command]
-fn open(app: AppHandle, state: State<CommState>, params: OpenParams) -> Result<String, String> {
-    // 先停掉并关闭旧连接
+fn open(app: AppHandle, state: State<CommState>, slot: usize, params: OpenParams) -> Result<String, String> {
+    if slot >= MAX_SLOTS {
+        return Err(format!("窗口序号越界: {slot}"));
+    }
+    // 先停掉并关闭该窗口的旧连接（其他窗口不受影响）
     {
         let mut guard = state.0.lock().unwrap();
-        if let Some(cur) = guard.as_ref() {
+        if let Some(cur) = guard[slot].as_ref() {
             cur.stop();
         }
-        *guard = None;
+        guard[slot] = None;
     }
     let session = match params.kind.as_str() {
-        "serial" => open_serial(app.clone(), &params)?,
-        "tcp_client" => open_tcp_client(app.clone(), &params)?,
-        "tcp_server" => open_tcp_server(app.clone(), &params)?,
-        "udp" => open_udp(app.clone(), &params)?,
+        "serial" => open_serial(app.clone(), slot, &params)?,
+        "tcp_client" => open_tcp_client(app.clone(), slot, &params)?,
+        "tcp_server" => open_tcp_server(app.clone(), slot, &params)?,
+        "udp" => open_udp(app.clone(), slot, &params)?,
         other => return Err(format!("未知连接类型: {other}")),
     };
     let desc = desc_of(&params);
-    *state.0.lock().unwrap() = Some(session);
+    state.0.lock().unwrap()[slot] = Some(session);
     Ok(desc)
 }
 
@@ -356,18 +374,24 @@ fn desc_of(params: &OpenParams) -> String {
 }
 
 #[tauri::command]
-fn close(state: State<CommState>) {
+fn close(state: State<CommState>, slot: usize) {
+    if slot >= MAX_SLOTS {
+        return;
+    }
     let mut guard = state.0.lock().unwrap();
-    if let Some(s) = guard.as_ref() {
+    if let Some(s) = guard[slot].as_ref() {
         s.stop();
     }
-    *guard = None;
+    guard[slot] = None;
 }
 
 #[tauri::command]
-fn send(state: State<CommState>, data: Vec<u8>) -> Result<usize, String> {
+fn send(state: State<CommState>, slot: usize, data: Vec<u8>) -> Result<usize, String> {
+    if slot >= MAX_SLOTS {
+        return Err(format!("窗口序号越界: {slot}"));
+    }
     let mut guard = state.0.lock().unwrap();
-    let session = guard.as_mut().ok_or("尚未打开连接")?;
+    let session = guard[slot].as_mut().ok_or("本窗口尚未打开连接")?;
     let n = data.len();
     match session.kind.as_str() {
         "serial" => {
@@ -591,7 +615,7 @@ fn main() {
     }
     relocate_webview2_loader();
     tauri::Builder::default()
-        .manage(CommState::default())
+        .manage(CommState::new())
         .invoke_handler(tauri::generate_handler![open, close, send, list_ports, local_ips, save_recv_file, app_version])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

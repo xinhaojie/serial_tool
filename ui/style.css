@@ -79,8 +79,24 @@ body {
   transition: background 0.15s ease, color 0.15s ease;
 }
 #menubar .menu-item:hover, #menubar .tab:hover { background: var(--menu-hover-bg); color: var(--menu-hover-text); font-weight: bold; }
-#menubar #btn-toggle-right {
+/* 时钟（把时钟 + 主题按钮 + «» 这一组整体推到菜单行最右） */
+#clock {
   margin-left: auto;
+  display: inline-flex; align-items: center; gap: 5px;
+  padding: 0 8px;
+  font-variant-numeric: tabular-nums;
+  font-family: Consolas, "Microsoft YaHei", monospace;
+  color: var(--text-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+#clock svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+#menubar .icon-btn {
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 2px 6px; min-width: 26px;
+}
+#menubar .icon-btn svg { fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+#menubar #btn-toggle-right {
   padding: 1px 8px;
   letter-spacing: 2px;
   font-weight: bold;
@@ -94,12 +110,11 @@ body {
 #menubar #btn-toggle-right.panel-off { color: var(--hint); }
 
 /* 下拉菜单（打开时有下滑淡入动画；display:none→block 时动画自动重放） */
-#menu-options { position: relative; }
 @keyframes menu-in {
   from { opacity: 0; transform: translateY(-6px) scale(0.97); }
   to   { opacity: 1; transform: translateY(0)    scale(1);   }
 }
-#options-menu, #help-menu {
+#view-menu, #help-menu {
   position: absolute;
   top: 100%; left: 0;
   background: var(--panel);
@@ -111,13 +126,9 @@ body {
   transform-origin: top left;
   animation: menu-in 0.16s ease;
 }
-#options-menu {
-  min-width: 130px;
-  padding: 6px 10px;
-}
-/* 「帮助」下拉菜单 */
-#menu-help { position: relative; }
-#help-menu {
+/* 下拉菜单宿主（界面/帮助）：relative 让 absolute 下拉相对菜单项定位 */
+#menu-view, #menu-help { position: relative; }
+#view-menu, #help-menu {
   min-width: 110px;
   padding: 4px;
 }
@@ -128,6 +139,8 @@ body {
   transition: background 0.13s ease, color 0.13s ease, padding-left 0.13s ease;
 }
 .menu-entry:hover { background: var(--menu-hover-bg); color: var(--menu-hover-text); padding-left: 18px; }
+.menu-entry.checked { color: var(--primary); font-weight: bold; }
+.menu-entry.checked::after { content: " ✓"; }
 
 /* 通用信息弹窗（关于 / License） */
 #modal-mask {
@@ -161,6 +174,49 @@ body {
   color: var(--text);
 }
 #modal-footer { margin-top: 12px; text-align: right; }
+/* 加宽弹窗（功能说明）：宽度自适应，最大 88vw */
+#modal-box.wide { width: min(860px, 88vw); max-width: 88vw; }
+/* 功能说明正文 */
+.feat { font-size: 12px; }
+.feat h4 {
+  color: var(--primary); font-size: 12.5px; margin: 12px 0 5px;
+  padding-left: 8px; border-left: 3px solid var(--primary);
+}
+.feat h4:first-child { margin-top: 0; }
+.feat ul { margin: 0; padding-left: 22px; }
+.feat li { margin: 3px 0; color: var(--text-2); }
+.feat b { color: var(--text); }
+.feat code {
+  font-family: Consolas, "Courier New", monospace;
+  background: var(--bg); border: 1px solid var(--border);
+  border-radius: 3px; padding: 0 4px; font-size: 11px;
+}
+
+/* Modbus 报文生成工具 */
+.modbus-tool { font-size: 12px; }
+.modbus-tool .mb-tabs { display: flex; gap: 18px; margin-bottom: 8px; }
+.modbus-tool input[type="radio"] { accent-color: var(--primary); }
+/* 字段按内容宽度紧凑排列：标题紧贴输入框，左对齐不拉伸，TCP 三字段同排 */
+.modbus-tool .mb-grid { display: flex; flex-wrap: wrap; gap: 6px 22px; align-items: center; }
+/* 标签+输入框挨着组成一个整体元素：标签统一宽度右对齐、输入框统一宽度，
+   使每个组合宽度一致，各行、各列的输入框左边缘对齐 */
+.modbus-tool .mb-field { display: inline-flex; align-items: center; gap: 5px; flex: 0 0 auto; }
+.modbus-tool .mb-field > span { width: 96px; color: var(--text-2); white-space: nowrap; text-align: right; }
+.modbus-tool .mb-field input[type="text"], .modbus-tool .mb-field select { width: 150px; flex: none; }
+.modbus-tool #mb-bytes { width: 190px; }
+.modbus-tool .mb-note { flex-basis: 100%; color: var(--hint); font-size: 11px; margin-top: -2px; }
+.modbus-tool .mb-preview-label { margin: 10px 0 4px; color: var(--text-2); }
+.modbus-tool .mb-preview {
+  font-family: Consolas, "Courier New", monospace; font-size: 12px;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 3px;
+  padding: 8px 10px; min-height: 34px; word-break: break-all; color: var(--primary);
+}
+.modbus-tool .mb-preview.err { color: var(--err-color); }
+.modbus-tool .mb-section-title { margin-top: 10px; font-weight: bold; color: var(--text-2); }
+.modbus-tool .mb-raw-field { flex: 1 1 auto; }
+.modbus-tool #mb-raw { width: 320px; }
+.modbus-tool .mb-response { white-space: pre-wrap; line-height: 1.6; min-height: 58px; font-size: 11.5px; }
+.modbus-tool .mb-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 
 /* 主区域 */
 #main { flex: 1; display: flex; min-height: 0; }
@@ -181,11 +237,48 @@ input[type="checkbox"] { accent-color: var(--primary); cursor: pointer; }
 .counter.rx { color: var(--rx-color); }
 .counter.tx { color: var(--tx-color); }
 
-#recv-area {
-  flex: 1;
-  min-height: 120px;
+/* 多窗口接收区：1/2/4 个窗格，点击标题栏选中，选中窗口高亮 */
+#recv-panes { flex: 1; display: grid; gap: 0; min-height: 0; }
+/* 列/行比例由 --c0/--c1、--r0/--r1 控制（拖动分割条时更新，fr 值） */
+#recv-panes.panes-1 { grid-template-columns: 1fr; grid-template-rows: 1fr; }
+#recv-panes.panes-2 { grid-template-columns: var(--c0, 1fr) 4px var(--c1, 1fr); grid-template-rows: 1fr; }
+#recv-panes.panes-4 {
+  grid-template-columns: var(--c0, 1fr) 4px var(--c1, 1fr);
+  grid-template-rows: var(--r0, 1fr) 4px var(--r1, 1fr);
+}
+/* 可拖动分割条：风格与发送区/接收区之间的 resizer 一致（透明底 + hover 淡绿半透明） */
+.pane-splitter { z-index: 2; background: transparent; border-radius: 3px; transition: background 0.12s ease; }
+.pane-splitter.v { cursor: col-resize; width: 4px; }
+.pane-splitter.h { cursor: row-resize; height: 4px; }
+.pane-splitter:hover, .pane-splitter.dragging { background: rgba(45, 125, 58, 0.25); }
+body.pane-resizing { user-select: none; }
+body.pane-resizing.col, body.pane-resizing.col * { cursor: col-resize !important; }
+body.pane-resizing.row, body.pane-resizing.row * { cursor: row-resize !important; }
+.recv-pane {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0;
   background: var(--recv-bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--border); border-radius: 4px; overflow: hidden;
+}
+.recv-pane.active { border-color: var(--primary); box-shadow: 0 0 0 1px var(--primary) inset; }
+.pane-head {
+  display: flex; align-items: center; gap: 8px;
+  padding: 2px 6px; background: var(--panel); border-bottom: 1px solid var(--border);
+  cursor: pointer; font-size: 11px; user-select: none;
+}
+.pane-name { font-weight: bold; color: var(--text-2); }
+/* 单窗口模式下无需区分窗口，隐藏"窗口 N"标题 */
+#recv-panes.panes-1 .pane-name { display: none; }
+/* 选中窗口标题栏：背景与边框同为 --primary，内部文字统一白色系保证对比度 */
+.recv-pane.active .pane-head { background: var(--primary); border-bottom-color: var(--primary); }
+.recv-pane.active .pane-name { color: #ffffff; }
+.pane-state { margin-left: auto; font-size: 10.5px; }
+.pane-state.on { color: var(--info-color); }
+.pane-state.off { color: var(--hint); }
+.recv-pane.active .pane-state { color: #e8f5ea; }
+.pane-counts { display: flex; gap: 8px; font-size: 10.5px; }
+.recv-pane.active .counter.rx, .recv-pane.active .counter.tx { color: #ffffff; }
+.recv-area {
+  flex: 1; min-height: 0;
   overflow-y: auto;
   padding: 4px 6px;
   font-family: Consolas, "Courier New", monospace;
@@ -194,17 +287,17 @@ input[type="checkbox"] { accent-color: var(--primary); cursor: pointer; }
   white-space: pre-wrap;
   word-break: break-all;
 }
-#recv-area .line { display: block; }
-#recv-area .tag-rx { color: var(--text); }
-#recv-area .tag-tx { color: var(--tx-color); }
-#recv-area .tag-info { color: var(--info-color); }
-#recv-area .tag-err { color: var(--err-color); }
-#recv-area .hint { color: var(--hint); }
+.recv-area .line { display: block; }
+.recv-area .tag-rx { color: var(--text); }
+.recv-area .tag-tx { color: var(--tx-color); }
+.recv-area .tag-info { color: var(--info-color); }
+.recv-area .tag-err { color: var(--err-color); }
+.recv-area .hint { color: var(--hint); }
 
 #send-section { margin-top: 6px; }
 #send-resizer {
-  height: 7px;
-  margin: 3px 0 1px;
+  height: 4px;
+  margin: 2px 0 1px;
   cursor: row-resize;
   border-radius: 3px;
 }
